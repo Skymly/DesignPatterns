@@ -53,47 +53,65 @@ public readonly struct TransitionResult<TState>
 public readonly struct TransitionTrace<TState>
     where TState : struct, Enum
 {
-    internal TransitionTrace(
-        bool succeeded,
-        TState nextState,
-        bool onExitCompleted,
-        bool onEnterCompleted,
-        Exception? exception)
+    internal TransitionTrace(TransitionDisposition disposition, TState target = default)
     {
-        Succeeded = succeeded;
-        NextState = nextState;
-        OnExitCompleted = onExitCompleted;
-        OnEnterCompleted = onEnterCompleted;
-        Exception = exception;
+        Disposition = disposition;
+        Target = target;
     }
+
+    internal TransitionTrace(TState target, TransitionStage stage, Exception exception, bool synchronousActionCompleted)
+        : this(TransitionDisposition.Faulted, target)
+    {
+        FailedStage = stage;
+        Exception = exception;
+        SynchronousActionCompleted = synchronousActionCompleted;
+    }
+
+    internal TransitionDisposition Disposition { get; }
+    internal TState Target { get; }
+    internal TransitionStage FailedStage { get; }
+    internal bool SynchronousActionCompleted { get; }
 
     /// <summary>
     /// <see langword="true"/> when the transition succeeded without exception.
     /// </summary>
-    public bool Succeeded { get; }
+    public bool Succeeded => Disposition == TransitionDisposition.Transitioned;
 
     /// <summary>
-    /// The target state when <see cref="Succeeded"/> is <see langword="true"/>; otherwise <c>default</c>.
+    /// The matched target on success or an exit/enter fault. Otherwise the default state.
     /// </summary>
-    public TState NextState { get; }
+    public TState NextState => Succeeded || (Disposition == TransitionDisposition.Faulted && FailedStage != TransitionStage.Guard)
+        ? Target : default;
 
     /// <summary>
     /// <see langword="true"/> when the OnExit action(s) completed without throwing.
     /// When the edge has no OnExit action, this is <see langword="true"/>.
     /// </summary>
-    public bool OnExitCompleted { get; }
+    public bool OnExitCompleted => OnEnterCompleted ||
+        (Disposition == TransitionDisposition.Faulted && FailedStage == TransitionStage.Enter);
 
     /// <summary>
     /// <see langword="true"/> when the OnEnter action(s) completed without throwing.
     /// When the edge has no OnEnter action, this is <see langword="true"/>.
     /// </summary>
-    public bool OnEnterCompleted { get; }
+    public bool OnEnterCompleted => Disposition is TransitionDisposition.Transitioned
+        or TransitionDisposition.NoMatchingEdge or TransitionDisposition.GuardRejected;
 
     /// <summary>
     /// The exception thrown by an action or guard, if any; otherwise <see langword="null"/>.
     /// When non-null, <see cref="Succeeded"/> is <see langword="false"/>.
     /// </summary>
     public Exception? Exception { get; }
+
+    // Execution details are private to the detailed API. Legacy traces compare by their public values.
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is TransitionTrace<TState> other &&
+        Succeeded == other.Succeeded && EqualityComparer<TState>.Default.Equals(NextState, other.NextState) &&
+        OnExitCompleted == other.OnExitCompleted && OnEnterCompleted == other.OnEnterCompleted &&
+        Equals(Exception, other.Exception);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => (Succeeded, NextState, OnExitCompleted, OnEnterCompleted, Exception).GetHashCode();
 
     /// <summary>
     /// Deconstructs the trace into its components.
@@ -111,6 +129,15 @@ public readonly struct TransitionTrace<TState>
         onEnterCompleted = OnEnterCompleted;
         exception = Exception;
     }
+}
+
+internal enum TransitionDisposition : byte
+{
+    Unspecified,
+    Transitioned,
+    NoMatchingEdge,
+    GuardRejected,
+    Faulted,
 }
 
 /// <summary>

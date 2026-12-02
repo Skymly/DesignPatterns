@@ -115,51 +115,36 @@ public sealed class TransitionTable<TState, TTrigger> : ITransitionTable<TState,
     {
         if (!_edges.TryGetValue((current, trigger), out var edge))
         {
-            return new TransitionTrace<TState>(false, default, true, true, null);
+            return new TransitionTrace<TState>(TransitionDisposition.NoMatchingEdge);
         }
 
-        // Guard evaluation
+        var stage = TransitionStage.Guard;
+        var synchronousActionCompleted = false;
         try
         {
             if (edge.Guard is not null && !edge.Guard(current, trigger))
             {
-                return new TransitionTrace<TState>(false, default, true, true, null);
+                return new TransitionTrace<TState>(TransitionDisposition.GuardRejected, edge.To);
             }
-        }
-        catch (Exception ex)
-        {
-            return new TransitionTrace<TState>(false, default, false, false, ex);
-        }
 
-        var onExitCompleted = true;
-        var onEnterCompleted = true;
-
-        try
-        {
-            // OnExit (sync first, then async)
+            stage = TransitionStage.Exit;
             if (edge.OnExitSync is not null)
             {
                 edge.OnExitSync(current, edge.To, trigger);
+                synchronousActionCompleted = true;
             }
 
             if (edge.OnExitAsync is not null)
             {
                 await edge.OnExitAsync(current, edge.To, trigger, cancellationToken).ConfigureAwait(false);
             }
-        }
-        catch (Exception ex)
-        {
-            onExitCompleted = false;
-            onEnterCompleted = false;
-            return new TransitionTrace<TState>(false, edge.To, onExitCompleted, onEnterCompleted, ex);
-        }
 
-        try
-        {
-            // OnEnter (sync first, then async)
+            stage = TransitionStage.Enter;
+            synchronousActionCompleted = false;
             if (edge.OnEnterSync is not null)
             {
                 edge.OnEnterSync(current, edge.To, trigger);
+                synchronousActionCompleted = true;
             }
 
             if (edge.OnEnterAsync is not null)
@@ -169,11 +154,10 @@ public sealed class TransitionTable<TState, TTrigger> : ITransitionTable<TState,
         }
         catch (Exception ex)
         {
-            onEnterCompleted = false;
-            return new TransitionTrace<TState>(false, edge.To, onExitCompleted, onEnterCompleted, ex);
+            return new TransitionTrace<TState>(edge.To, stage, ex, synchronousActionCompleted);
         }
 
-        return new TransitionTrace<TState>(true, edge.To, onExitCompleted, onEnterCompleted, null);
+        return new TransitionTrace<TState>(TransitionDisposition.Transitioned, edge.To);
     }
 
     /// <inheritdoc />

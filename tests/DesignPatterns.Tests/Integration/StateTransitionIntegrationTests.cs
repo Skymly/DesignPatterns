@@ -48,6 +48,15 @@ public sealed class StateTransitionIntegrationTests
     }
 
     [Fact]
+    public async Task GeneratedTableInstance_ReportsDetailedOutcome()
+    {
+        var outcome = await IntegrationOrderStatusTransitionTable.Instance.TryTransitionDetailedAsync(
+            IntegrationOrderStatus.Draft, IntegrationOrderTrigger.Submit);
+        Assert.Equal(new Transitioned<IntegrationOrderStatus, IntegrationOrderTrigger>(
+            IntegrationOrderStatus.Draft, IntegrationOrderTrigger.Submit, IntegrationOrderStatus.Submitted), outcome.Value);
+    }
+
+    [Fact]
     public void GeneratedTable_InstanceMatchesHolder()
     {
         Assert.Equal(
